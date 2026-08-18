@@ -3,11 +3,11 @@ const BASE = ["🥰","🤐","🤡","💩","👽","🎅🏼","❤️‍🔥","�
 const CONFIG = {
   pairs: 18,
   peek: 380,
-  lives: 6,          // vidas COMPARTILHADAS (modo co-op competitivo)
-  time: 90,
+  lives: 6,          // vidas POR JOGADOR
+  time: 300,
   shuffleEvery: 4,
-  blindAfter: 20,
-  players: 2         // 👈 1 a 6 jogadores
+  blindAfter: 60,
+  players: 2         // 1 a 6
 };
 
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
@@ -17,7 +17,6 @@ const hud = document.createElement("div");
 hud.className = "hud";
 game.before(hud);
 
-// seletor de jogadores
 const bar = document.createElement("div");
 bar.className = "hud";
 bar.innerHTML = "👥 Jogadores: " +
@@ -29,15 +28,20 @@ bar.addEventListener("click", e => {
   start();
 });
 
-let deck, open = [], lives, errors, matched, time, timer, locked = false;
-let players, turn;
+let deck, open = [], errors, matched, time, timer, locked = false;
+let score, lives, turn;
+
+const alivePlayers = () => lives.filter(l => l > 0).length;
 
 function render() {
-  const score = players.map((p,i) =>
-    `${i === turn ? "▶" : " "}P${i+1}: ${p}`).join("  |  ");
-  hud.innerHTML =
-    `❤️ ${lives} | ⏱️ ${time}s | ✅ ${matched}/${CONFIG.pairs}<br>${score}`;
-  hud.classList.toggle("danger", lives <= 2 || time <= 10);
+  const line = score.map((p,i) => {
+    const dead = lives[i] <= 0;
+    const tag = dead ? "☠️" : "❤️".repeat(Math.min(lives[i], 6));
+    return `${i === turn && !dead ? "▶" : ""}P${i+1}: ${p}★ ${tag}`;
+  }).join("   |   ");
+  const m = String(Math.floor(time/60)), s = String(time%60).padStart(2,"0");
+  hud.innerHTML = `⏱️ ${m}:${s} | ✅ ${matched}/${CONFIG.pairs}<br>${line}`;
+  hud.classList.toggle("danger", time <= 15 || lives[turn] <= 1);
 }
 
 function build() {
@@ -50,6 +54,11 @@ function build() {
     box.addEventListener("click", () => flip(box));
     game.append(box);
   });
+}
+
+function nextTurn() {
+  if (alivePlayers() === 0) return;
+  do { turn = (turn + 1) % CONFIG.players; } while (lives[turn] <= 0);
 }
 
 function flip(box) {
@@ -68,28 +77,26 @@ function check() {
   const [a,b] = open;
   if (a.dataset.emoji === b.dataset.emoji) {
     [a,b].forEach(c => c.classList.replace("boxOpen","boxMath"));
-    matched++;
-    players[turn]++;      // ponto pro jogador da vez
-    time += 2;            // joga de novo
+    matched++; score[turn]++; time += 2;   // acertou, joga de novo
   } else {
     [a,b].forEach(c => {
       c.classList.add("wrong");
       setTimeout(() => { c.classList.remove("wrong","boxOpen"); c.textContent = ""; }, 250);
     });
-    lives--; errors++; time -= 3;
-    turn = (turn + 1) % CONFIG.players;   // passa a vez
+    lives[turn]--; errors++; time -= 3;
     if (errors % CONFIG.shuffleEvery === 0) reshuffle();
+    nextTurn();
   }
   open = []; locked = false; render();
 
-  if (matched === CONFIG.pairs) end(winnerMsg());
-  else if (lives <= 0) end("💀 Sem vidas! " + winnerMsg());
+  if (matched === CONFIG.pairs) end("🎉 Tabuleiro limpo! " + winnerMsg());
+  else if (alivePlayers() === 0) end("💀 Todos sem vidas! " + winnerMsg());
 }
 
 function winnerMsg() {
-  if (CONFIG.players === 1) return `🏆 Você fez ${players[0]} pares!`;
-  const max = Math.max(...players);
-  const top = players.map((p,i) => p === max ? `P${i+1}` : null).filter(Boolean);
+  if (CONFIG.players === 1) return `🏆 Você fez ${score[0]} pares!`;
+  const max = Math.max(...score);
+  const top = score.map((p,i) => p === max ? `P${i+1}` : null).filter(Boolean);
   return top.length > 1
     ? `🤝 Empate entre ${top.join(" e ")} com ${max} pares!`
     : `🏆 ${top[0]} venceu com ${max} pares!`;
@@ -110,9 +117,10 @@ function end(msg) {
 
 function start() {
   clearInterval(timer);
-  lives = CONFIG.lives; errors = 0; matched = 0; time = CONFIG.time;
+  errors = 0; matched = 0; time = CONFIG.time;
   open = []; locked = false;
-  players = Array(CONFIG.players).fill(0);
+  score = Array(CONFIG.players).fill(0);
+  lives = Array(CONFIG.players).fill(CONFIG.lives);
   turn = 0;
   build(); render();
   timer = setInterval(() => {
